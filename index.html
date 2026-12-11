@@ -129,13 +129,15 @@ h2{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:22px 0 10px}
  .vw video{display:block;width:100%;height:auto}
  .vw canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
  .cs{padding:8px 4px;font-size:15px}
+ .zm{display:flex;align-items:center;gap:10px;padding:6px 4px}.zm input{flex:1;accent-color:#e23b3b;height:32px}.zm b{min-width:3em;text-align:right}
  .row{display:flex;gap:6px;flex-wrap:wrap}
  .row button{flex:1 1 30%;height:44px;border-radius:10px;background:var(--pan2);font-weight:600;font-size:15px}
  </style>
  <div id="camp" hidden>
   <div class="vw"><video id="vid" playsinline muted autoplay></video><canvas id="ov"></canvas></div>
   <div class="cs" id="camS">Kamera wird gestartet …</div>
-  <div class="row"><button id="bCal">Kalibrieren</button><button id="bRef">Scheibe leer</button><button id="bPause">Pause</button></div>
+  <div class="zm"><span>Zoom</span><input type="range" id="zoom" min="1" max="4" step="0.1" value="1"><b id="zv">1×</b></div>
+  <div class="row"><button id="bCal">Scheibe suchen</button><button id="bRef">Scheibe leer</button><button id="bPause">Pause</button></div>
  </div>
 
  <div class="cards" id="cards"></div>
@@ -317,11 +319,39 @@ async function camStart(){$('#camp').hidden=false;$('#bCam').classList.add('on')
  vid.srcObject=cam.stream;try{await vid.play()}catch(e){}
  await new Promise(r=>vid.videoWidth?r():vid.addEventListener('loadedmetadata',r,{once:true}));
  W=360;H=Math.round(W*vid.videoHeight/vid.videoWidth);pc.width=W;pc.height=H;
- if(cam.taps&&cam.taps.length===4)applyCal();else camS('Halte das iPhone ruhig (Stativ) und tippe auf „Kalibrieren“.');
+ setupZoom();camS('Suche Dartscheibe …');setTimeout(autoCal,800);
  clearInterval(cam.timer);cam.timer=setInterval(tick,110);drawOv()}
 function camStop(){clearInterval(cam.timer);if(cam.stream)cam.stream.getTracks().forEach(t=>t.stop());cam.stream=null;vid.srcObject=null;$('#camp').hidden=true;$('#bCam').classList.remove('on')}
+function autoCal(){clearTimeout(cam.acT);if(!cam.stream||!vid.videoWidth)return;
+ const z=cam.dz||1,sw=vid.videoWidth/z,sh=vid.videoHeight/z;px.drawImage(vid,(vid.videoWidth-sw)/2,(vid.videoHeight-sh)/2,sw,sh,0,0,W,H);
+ const d=px.getImageData(0,0,W,H).data,pts=[];let mx=0,my=0;
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=(y*W+x)*4,r=d[i],g=d[i+1],b=d[i+2];
+  if((r>90&&r>g*1.7&&r>b*1.5)||(g>70&&g>r*1.3&&g>b*1.15)){pts.push(x,y);mx+=x;my+=y}}
+ const fail=t=>{camS(t+' Suche weiter …');cam.acT=setTimeout(autoCal,1500)};
+ const n=pts.length/2;if(n<150)return fail('Keine Dartscheibe gefunden – Kamera auf die Scheibe richten oder zoomen.');
+ mx/=n;my/=n;const B=90,far=[];
+ for(let k=0;k<pts.length;k+=2){const dx=pts[k]-mx,dy=pts[k+1]-my,r=dx*dx+dy*dy,a=Math.floor((Math.atan2(dy,dx)+Math.PI)/(2*Math.PI)*B)%B;if(!far[a]||far[a][2]<r)far[a]=[dx,dy,r]}
+ const ok=far.filter(Boolean),rs=ok.map(p=>Math.sqrt(p[2])).sort((a,b)=>a-b),med=rs[rs.length>>1];
+ const P=ok.filter(p=>Math.abs(Math.sqrt(p[2])-med)<med*.2);if(P.length<25)return fail('Scheibe nicht klar erkennbar.');
+ const M=[0,1,2,3,4].map(()=>[0,0,0,0,0]),v=[0,0,0,0,0];
+ for(const[x,y]of P){const row=[x*x,x*y,y*y,x,y];for(let i=0;i<5;i++){v[i]+=row[i];for(let j=0;j<5;j++)M[i][j]+=row[i]*row[j]}}
+ const[A,Bq,C,D,E]=solve(M,v),den=4*A*C-Bq*Bq;if(!(den>0))return fail('Scheibe nicht klar erkennbar.');
+ const x0=(Bq*E-2*C*D)/den,y0=(Bq*D-2*A*E)/den,K=1-(A*x0*x0+Bq*x0*y0+C*y0*y0+D*x0+E*y0);if(!(K>0))return fail('Scheibe nicht klar erkennbar.');
+ const a=A/K,b=Bq/2/K,c=C/K,th=.5*Math.atan2(2*b,a-c),cs=Math.cos(th),sn=Math.sin(th),l1=a*cs*cs+2*b*sn*cs+c*sn*sn,l2=a*sn*sn-2*b*sn*cs+c*cs*cs;
+ if(!(l1>0&&l2>0))return fail('Scheibe nicht klar erkennbar.');const r1=1/Math.sqrt(l1),r2=1/Math.sqrt(l2);
+ if(Math.min(r1,r2)<W*.06||Math.min(r1,r2)/Math.max(r1,r2)<.45)return fail('Scheibe zu klein oder zu schräg.');
+ const S=(u,w)=>{const p=cs*u+sn*w,q=-sn*u+cs*w,s1=p*r1,s2=q*r2;return[cs*s1-sn*s2,sn*s1+cs*s2]},f=166/170;
+ cam.taps=[[0,-1],[1,0],[0,1],[-1,0]].map(([u,w])=>{const[px2,py2]=S(u*f,w*f);return[(mx+x0+px2)/W,(my+y0+py2)/H]});
+ applyCal();camS('Scheibe erkannt – Raster prüfen, dann werfen! (Die 20 muss oben sein)')}
+function setupZoom(){const t=cam.stream.getVideoTracks()[0],c=t.getCapabilities?t.getCapabilities():{},z=$('#zoom');
+ cam.hw=!!(c.zoom&&c.zoom.max>c.zoom.min);
+ if(cam.hw){z.min=c.zoom.min;z.max=Math.min(c.zoom.max,10);z.step=c.zoom.step||.1;z.value=(t.getSettings&&t.getSettings().zoom)||c.zoom.min}else{z.min=1;z.max=4;z.step=.1;z.value=cam.dz||1}
+ $('#zv').textContent=(+z.value).toFixed(1)+'×'}
+$('#zoom').oninput=e=>{const v=+e.target.value;$('#zv').textContent=v.toFixed(1)+'×';cam.Hm=null;
+ if(cam.hw){cam.stream.getVideoTracks()[0].applyConstraints({advanced:[{zoom:v}]}).catch(()=>{})}else{cam.dz=v;vid.style.transform='scale('+v+')'}drawOv()};
+$('#zoom').onchange=()=>{camS('Suche Dartscheibe …');clearTimeout(cam.acT);cam.acT=setTimeout(autoCal,700)};
 $('#bCam').onclick=()=>cam.stream||!$('#camp').hidden?camStop():camStart();
-$('#bCal').onclick=()=>{if(!cam.stream)return;cam.calib=true;cam.taps=[];cam.Hm=null;cam.hits=[];camS(CALT[0]);drawOv()};
+$('#bCal').onclick=()=>{if(cam.stream){cam.Hm=null;autoCal()}};
 $('#bRef').onclick=()=>{cam.ref=null;cam.onBoard=0;cam.awaitPull=false;cam.hits=[];camS('Scheibe leer – bereit, wirf!');drawOv()};
 $('#bPause').onclick=()=>{cam.paused=!cam.paused;$('#bPause').textContent=cam.paused?'Weiter':'Pause';camS(cam.paused?'Erkennung pausiert':'Erkennung läuft');if(!cam.paused)cam.ref=null};
 ov.addEventListener('pointerdown',e=>{if(!cam.calib)return;const r=ov.getBoundingClientRect();cam.taps.push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);
@@ -331,7 +361,7 @@ function applyCal(){const img=cam.taps.map(p=>[p[0]*W,p[1]*H]);cam.Hm=homog(img,
  mask=new Uint8Array(W*H);maskN=0;for(let y=0;y<H;y++)for(let x=0;x<W;x++){const[bx,by]=hp(cam.Hm,x,y);if(bx*bx+by*by<250*250){mask[y*W+x]=1;maskN++}}
  maskN=Math.max(maskN,1);cam.ref=null;cam.onBoard=0;cam.hits=[];cam.awaitPull=false;camS('Kalibriert. Passt das Raster? Dann Scheibe leer lassen und werfen.');drawOv()}
 
-function grab(){px.drawImage(vid,0,0,W,H);const d=px.getImageData(0,0,W,H).data,g=new Float32Array(W*H);
+function grab(){const z=cam.dz||1,sw=vid.videoWidth/z,sh=vid.videoHeight/z;px.drawImage(vid,(vid.videoWidth-sw)/2,(vid.videoHeight-sh)/2,sw,sh,0,0,W,H);const d=px.getImageData(0,0,W,H).data,g=new Float32Array(W*H);
  for(let i=0;i<W*H;i++)g[i]=d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11;return g}
 function diff(a,b,keep){let s=0,k=0;for(let i=0;i<a.length;i++)if(mask[i]){s+=a[i]-b[i];k++}const off=k?s/k:0;let c=0;const bits=keep?new Uint8Array(a.length):null;
  for(let i=0;i<a.length;i++)if(mask[i]&&Math.abs(a[i]-b[i]-off)>THR){c++;if(bits)bits[i]=1}return{c,bits}}
