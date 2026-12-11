@@ -319,7 +319,7 @@ async function camStart(){$('#camp').hidden=false;$('#bCam').classList.add('on')
  vid.srcObject=cam.stream;try{await vid.play()}catch(e){}
  await new Promise(r=>vid.videoWidth?r():vid.addEventListener('loadedmetadata',r,{once:true}));
  W=360;H=Math.round(W*vid.videoHeight/vid.videoWidth);pc.width=W;pc.height=H;
- setupZoom();camS('Suche Dartscheibe …');setTimeout(autoCal,800);
+ setupZoom();if(cam.taps&&cam.taps.length===4){applyCal();camS('Gespeichertes Raster geladen – passt es nicht, grüne Punkte ziehen oder „Scheibe suchen“.')}else{camS('Suche Dartscheibe …');setTimeout(autoCal,800)}
  clearInterval(cam.timer);cam.timer=setInterval(tick,110);drawOv()}
 function camStop(){clearInterval(cam.timer);if(cam.stream)cam.stream.getTracks().forEach(t=>t.stop());cam.stream=null;vid.srcObject=null;$('#camp').hidden=true;$('#bCam').classList.remove('on')}
 function autoCal(){clearTimeout(cam.acT);if(!cam.stream||!vid.videoWidth)return;
@@ -342,7 +342,7 @@ function autoCal(){clearTimeout(cam.acT);if(!cam.stream||!vid.videoWidth)return;
  if(Math.min(r1,r2)<W*.06||Math.min(r1,r2)/Math.max(r1,r2)<.45)return fail('Scheibe zu klein oder zu schräg.');
  const S=(u,w)=>{const p=cs*u+sn*w,q=-sn*u+cs*w,s1=p*r1,s2=q*r2;return[cs*s1-sn*s2,sn*s1+cs*s2]},f=166/170;
  cam.taps=[[0,-1],[1,0],[0,1],[-1,0]].map(([u,w])=>{const[px2,py2]=S(u*f,w*f);return[(mx+x0+px2)/W,(my+y0+py2)/H]});
- applyCal();camS('Scheibe erkannt – Raster prüfen, dann werfen! (Die 20 muss oben sein)')}
+ store.set('dz-cal',cam.taps);applyCal();camS('Scheibe erkannt. Sitzt das Raster nicht genau, die grünen Punkte (20, 6, 3, 11) auf die Double-Felder ziehen.')}
 function setupZoom(){const t=cam.stream.getVideoTracks()[0],c=t.getCapabilities?t.getCapabilities():{},z=$('#zoom');
  cam.hw=!!(c.zoom&&c.zoom.max>c.zoom.min);
  if(cam.hw){z.min=c.zoom.min;z.max=Math.min(c.zoom.max,10);z.step=c.zoom.step||.1;z.value=(t.getSettings&&t.getSettings().zoom)||c.zoom.min}else{z.min=1;z.max=4;z.step=.1;z.value=cam.dz||1}
@@ -354,8 +354,11 @@ $('#bCam').onclick=()=>cam.stream||!$('#camp').hidden?camStop():camStart();
 $('#bCal').onclick=()=>{if(cam.stream){cam.Hm=null;autoCal()}};
 $('#bRef').onclick=()=>{cam.ref=null;cam.onBoard=0;cam.awaitPull=false;cam.hits=[];camS('Scheibe leer – bereit, wirf!');drawOv()};
 $('#bPause').onclick=()=>{cam.paused=!cam.paused;$('#bPause').textContent=cam.paused?'Weiter':'Pause';camS(cam.paused?'Erkennung pausiert':'Erkennung läuft');if(!cam.paused)cam.ref=null};
-ov.addEventListener('pointerdown',e=>{if(!cam.calib)return;const r=ov.getBoundingClientRect();cam.taps.push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);
- if(cam.taps.length===4){cam.calib=false;store.set('dz-cal',cam.taps);applyCal()}else camS(CALT[cam.taps.length]);drawOv()});
+let drag=-1;const evp=e=>{const r=ov.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height,r]};
+ov.addEventListener('pointerdown',e=>{if(!cam.taps||cam.taps.length<4)return;const[x,y,r]=evp(e);let bd=1e9;
+ cam.taps.forEach((t,i)=>{const d=Math.hypot((t[0]-x)*r.width,(t[1]-y)*r.height);if(d<bd){bd=d;drag=i}});if(bd>40){drag=-1;return}ov.setPointerCapture(e.pointerId);e.preventDefault()});
+ov.addEventListener('pointermove',e=>{if(drag<0)return;const[x,y]=evp(e);cam.taps[drag]=[x,y];cam.Hinv=homog(BP,cam.taps.map(p=>[p[0]*W,p[1]*H]));drawOv()});
+ov.addEventListener('pointerup',()=>{if(drag<0)return;drag=-1;store.set('dz-cal',cam.taps);applyCal();camS('Raster angepasst – wirf!')});
 
 function applyCal(){const img=cam.taps.map(p=>[p[0]*W,p[1]*H]);cam.Hm=homog(img,BP);cam.Hinv=homog(BP,img);
  mask=new Uint8Array(W*H);maskN=0;for(let y=0;y<H;y++)for(let x=0;x<W;x++){const[bx,by]=hp(cam.Hm,x,y);if(bx*bx+by*by<250*250){mask[y*W+x]=1;maskN++}}
@@ -370,12 +373,12 @@ function findTip(bits){const seen=new Uint8Array(W*H);let best=[];const st=[];
   while(st.length){const j=st.pop();comp.push(j);const x=j%W,y=(j-x)/W;
    for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H)continue;const q=yy*W+xx;if(bits[q]&&!seen[q]){seen[q]=1;st.push(q)}}}
   if(comp.length>best.length)best=comp}
- if(best.length<MINPIX)return null;const N=best.length;
+ if(best.length<MINPIX*2)return null;const N=best.length;
  let mx=0,my=0;for(const j of best){mx+=j%W;my+=(j/W|0)}mx/=N;my/=N;
  let a=0,b=0,c=0;for(const j of best){const dx=j%W-mx,dy=(j/W|0)-my;a+=dx*dx;b+=dx*dy;c+=dy*dy}
  const th=.5*Math.atan2(2*b,a-c),ux=Math.cos(th),uy=Math.sin(th);let t0=1e9,t1=-1e9;
  const ts=best.map(j=>{const t=(j%W-mx)*ux+((j/W|0)-my)*uy;if(t<t0)t0=t;if(t>t1)t1=t;return t});
- const L=t1-t0;if(L<5)return[mx,my];
+ const L=t1-t0;if(L<12)return null;
  let aMin=1e9,aMax=-1e9,bMin=1e9,bMax=-1e9,nA=0,nB=0;
  best.forEach((j,i)=>{const t=ts[i],q=-(j%W-mx)*uy+((j/W|0)-my)*ux;
   if(t<t0+L*.3){nA++;if(q<aMin)aMin=q;if(q>aMax)aMax=q}else if(t>t1-L*.3){nB++;if(q<bMin)bMin=q;if(q>bMax)bMax=q}});
@@ -387,11 +390,12 @@ function tick(){if(!cam.stream||!cam.Hm||cam.paused||cam.calib||!vid.videoWidth)
  const f=grab();if(!cam.ref){cam.ref=f;cam.prev=f;cam.stable=0;return}
  const motion=diff(f,cam.prev,false).c;cam.prev=f;
  if(motion>maskN*.004){cam.stable=0;return}
- if(++cam.stable<3)return;
+ if(++cam.stable<5||Date.now()-(cam.lastHit||0)<1200)return;
  const d=diff(f,cam.ref,true);if(d.c<MINPIX)return;
  if(d.c>maskN*.12||cam.awaitPull||cam.onBoard>=3){cam.ref=f;cam.onBoard=0;cam.awaitPull=false;cam.hits=[];camS('Darts gezogen – bereit');drawOv();return}
- const tip=findTip(d.bits);cam.ref=f;if(!tip){camS('Nichts Eindeutiges erkannt – bitte von Hand eintippen');return}
- const[bx,by]=hp(cam.Hm,tip[0],tip[1]),s=scoreAt(bx,by);
+ const tip=findTip(d.bits);cam.ref=f;if(!tip){camS('Kleine Änderung ignoriert');return}
+ const[bx,by]=hp(cam.Hm,tip[0],tip[1]);if(Math.hypot(bx,by)>185){camS('Änderung außerhalb der Scheibe ignoriert – daneben? Dann „0“ am Mac tippen');return}
+ const s=scoreAt(bx,by);cam.lastHit=Date.now();
  cam.onBoard++;cam.hits.push(tip);drawOv();camS('Erkannt: '+lab(s)+' – falls falsch: Zurück und von Hand eingeben');
  if(link.role==='cam'){if(link.conn&&link.conn.open){link.conn.send({t:'dart',n:s.n,m:s.m});toast(lab(s))}else camS('Erkannt: '+lab(s)+' – aber nicht mit dem Mac verbunden!')}else throwDart(s,true)}
 
@@ -400,7 +404,7 @@ function drawOv(){const w=ov.clientWidth,h=ov.clientHeight,dpr=devicePixelRatio|
  if(cam.Hinv&&!cam.calib){c.strokeStyle='rgba(239,230,207,.75)';c.lineWidth=1.2;const P=(x,y)=>{const[u,v]=hp(cam.Hinv,x,y);return[u*sx,v*sy]};
   for(const r of[170,162,107,99,15.9,6.35]){c.beginPath();for(let i=0;i<=72;i++){const a=i/72*Math.PI*2,[u,v]=P(r*Math.sin(a),-r*Math.cos(a));i?c.lineTo(u,v):c.moveTo(u,v)}c.stroke()}
   for(let i=0;i<20;i++){const a=(i*18-9)*Math.PI/180,[u0,v0]=P(15.9*Math.sin(a),-15.9*Math.cos(a)),[u1,v1]=P(170*Math.sin(a),-170*Math.cos(a));c.beginPath();c.moveTo(u0,v0);c.lineTo(u1,v1);c.stroke()}}
- c.fillStyle='#1f9d5b';for(const t of cam.taps||[]){if(!cam.calib)break;c.beginPath();c.arc(t[0]*w,t[1]*h,7,0,7);c.fill()}
+ c.font='600 12px Barlow,sans-serif';c.textAlign='center';c.textBaseline='middle';(cam.taps||[]).forEach((t,i)=>{c.fillStyle='rgba(31,157,91,.9)';c.beginPath();c.arc(t[0]*w,t[1]*h,13,0,7);c.fill();c.fillStyle='#fff';c.fillText(['20','6','3','11'][i],t[0]*w,t[1]*h)});
  c.strokeStyle='#e23b3b';c.lineWidth=3;for(const t of cam.hits){c.beginPath();c.arc(t[0]*sx,t[1]*sy,9,0,7);c.stroke()}}
 addEventListener('resize',drawOv);const vro=new ResizeObserver(drawOv);vro.observe(vid);
 
