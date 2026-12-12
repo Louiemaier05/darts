@@ -425,7 +425,7 @@ function tick(){if(link.role==='cam'||!cam.stream||!cam.Hm||cam.paused||cam.cali
  const f=grab();if(!cam.empty||!cam.known||cam.known.length!==W*H){cam.empty=f;cam.emptyR=cam.raw;cam.ref=f;cam.prev=f;cam.known=new Uint8Array(W*H);cam.darts=[];cam.hits=[];cam.stable=0;return}
  const motion=diff(f,cam.prev,false).c;cam.prev=f;
  if(motion>maskN*.004){cam.stable=0;return}
- if(++cam.stable<5)return;
+ if(++cam.stable<5||Date.now()-(cam.lastHit||0)<700)return;
  const dE=diff(f,cam.empty,true);
  if(dE.c<MINPIX*2){if(cam.darts.length){cam.darts=[];cam.hits=[];camS('Darts gezogen – bereit');drawOv()}cam.known=new Uint8Array(W*H);cam.empty=f;cam.emptyR=cam.raw;return}
  if(cam.darts.length){const keep=cam.darts.filter(d=>{let p=0;for(const j of d.px)if(dE.bits[j])p++;return p>d.px.length*.3});
@@ -435,7 +435,7 @@ function tick(){if(link.role==='cam'||!cam.stream||!cam.Hm||cam.paused||cam.cali
  if(nn<MINPIX*2)return;
  let tip=null;if(cam.emptyR){const rd=diff(cam.raw,cam.emptyR,true).bits,nr=new Uint8Array(W*H);for(let i=0;i<nb.length;i++)if(nb[i])for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const q=i+dy*W+dx;if(q>=0&&q<nr.length&&rd[q]&&!cam.known[q])nr[q]=1}tip=findTip(nr)}
  if(!tip)tip=findTip(nb);if(!tip){camS('Warte … (Hand im Bild?)');return}
- const kp=[];for(const j of tip[4]){const x0=j%W,y0=(j-x0)/W;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const x=x0+dx,y=y0+dy;if(x>=0&&y>=0&&x<W&&y<H){const q=y*W+x;if(!cam.known[q]){cam.known[q]=1;kp.push(q)}}}}
+ const kp=[],nbl=[];for(let i=0;i<nb.length;i++)if(nb[i])nbl.push(i);for(const j of tip[4].concat(nbl)){const x0=j%W,y0=(j-x0)/W;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const x=x0+dx,y=y0+dy;if(x>=0&&y>=0&&x<W&&y<H){const q=y*W+x;if(!cam.known[q]){cam.known[q]=1;kp.push(q)}}}}
  cam.darts.push({px:tip[4],kp,tip:[tip[0],tip[1]]});
  const[b0x,b0y]=hp(cam.Hm,tip[0],tip[1]),[qx,qy]=hp(cam.Hm,tip[0]+tip[2]*3,tip[1]+tip[3]*3),ql=Math.hypot(qx-b0x,qy-b0y)||1,ux=(qx-b0x)/ql,uy=(qy-b0y)/ql;
  const[bx,by]=adj(b0x,b0y,ux,uy,P);
