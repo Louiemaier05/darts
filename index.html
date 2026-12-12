@@ -140,6 +140,7 @@ h2{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:22px 0 10px}
   <div class="row"><button id="bCal">Scheibe suchen</button><button id="bRef">Scheibe leer</button><button id="bPause">Pause</button></div>
  </div>
 
+ <div id="snapBox" hidden style="background:var(--pan);border:1px solid var(--line);border-radius:14px;padding:8px"><img id="snapImg" alt="Live-Bild vom iPhone" style="display:block;width:100%;border-radius:10px"><div id="snapTxt" class="cs"></div></div>
  <div class="cards" id="cards"></div>
 
  <div class="cur">
@@ -442,7 +443,7 @@ function hostOpen(code){if(typeof Peer==='undefined'){lS('Verbindung nicht mögl
   lS(link.conn?'iPhone verbunden':'Scanne den Code mit der iPhone-Kamera oder gib ihn am iPhone ein.');linkBtn()});
  p.on('connection',c=>{if(link.conn&&link.conn!==c)try{link.conn.close()}catch(e){}link.conn=c;
   c.on('open',()=>{lS('iPhone verbunden');toast('iPhone verbunden');linkBtn();sendState()});
-  c.on('data',m=>{if(!m||!G)return;if(m.t==='dart')throwDart({n:+m.n||0,m:+m.m||1},true);else if(m.t==='undo')undo();else if(m.t==='hello')sendState()});
+  c.on('data',m=>{if(m&&m.t==='snap'){$('#snapBox').hidden=false;$('#snapImg').src=m.img;$('#snapTxt').textContent=m.txt||'';window.__snapT=Date.now();return}if(!m||!G)return;if(m.t==='dart')throwDart({n:+m.n||0,m:+m.m||1},true);else if(m.t==='undo')undo();else if(m.t==='hello')sendState()});
   c.on('close',()=>{if(link.conn===c){link.conn=null;lS('iPhone getrennt – wartet auf Verbindung');toast('iPhone getrennt','bad');linkBtn()}})});
  p.on('disconnected',()=>{setTimeout(()=>{try{if(!p.destroyed)p.reconnect()}catch(e){}},1500)});
  p.on('error',e=>{if(e.type==='unavailable-id'){p.destroy();link.peer=null;hostOpen(mkCode())}else if(e.type!=='peer-unavailable')lS('Verbindungsfehler ('+e.type+') – Internet prüfen.')})}
@@ -469,6 +470,10 @@ function joinCam(code){code=String(code||'').trim().toUpperCase();if(!code)retur
  link.peer.on('error',e=>{if(e.type==='peer-unavailable'){rl('Mac mit Code '+code+' nicht gefunden – ist dort „iPhone koppeln“ offen?');clearTimeout(link.timer);link.timer=setTimeout(connect,3000)}else rl('Verbindungsfehler ('+e.type+')')});
  link.peer.on('disconnected',()=>{setTimeout(()=>{try{if(link.peer&&!link.peer.destroyed)link.peer.reconnect()}catch(e){}},1500)});
  camStart()}
+const sc=document.createElement('canvas'),sx2=sc.getContext('2d');
+setInterval(()=>{if(link.role!=='cam'||!link.conn||!link.conn.open||!vid.videoWidth)return;const w=480,h=Math.round(w*vid.videoHeight/vid.videoWidth),z=cam.dz||1,sw=vid.videoWidth/z,sh=vid.videoHeight/z;
+ sc.width=w;sc.height=h;sx2.drawImage(vid,(vid.videoWidth-sw)/2,(vid.videoHeight-sh)/2,sw,sh,0,0,w,h);if(ov.width)sx2.drawImage(ov,0,0,w,h);
+ try{link.conn.send({t:'snap',img:sc.toDataURL('image/jpeg',.6),txt:$('#camS').textContent})}catch(e){}},700);
 function linkClose(){clearTimeout(link.timer);try{link.peer&&link.peer.destroy()}catch(e){}link.peer=null;link.conn=null;link.role=null}
 $('#bJoin').onclick=()=>joinCam($('#joinCode').value);
 $('#rBack').onclick=()=>show('setup');
