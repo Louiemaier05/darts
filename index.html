@@ -415,13 +415,13 @@ function tick(){if(!cam.stream||!cam.Hm||cam.paused||cam.calib||!vid.videoWidth)
  const dE=diff(f,cam.empty,true);
  if(dE.c<MINPIX*2){if(cam.onBoard||cam.hits.length){cam.onBoard=0;cam.hits=[];camS('Darts gezogen – bereit');drawOv()}cam.empty=f;cam.ref=f;return}
  const dP=diff(f,cam.ref,true);if(dP.c<MINPIX*2)return;
- cam.ref=f;if(dP.c>maskN*.12){camS('Große Bewegung ignoriert');return}
+ if(dP.c>maskN*.12){camS('Große Bewegung ignoriert');return}
  const add=new Uint8Array(dP.bits.length);let na=0;for(let i=0;i<add.length;i++)if(dP.bits[i]&&dE.bits[i]){add[i]=1;na++}
- if(na<MINPIX*2){camS('Dart entfernt – bereit');return}
- const tip=findTip(add);if(!tip){camS('Änderung ignoriert (kein Dart erkannt)');return}
+ if(na<MINPIX*2){cam.ref=f;camS('Dart entfernt – bereit');return}
+ const tip=findTip(add);if(!tip){camS('Warte … (Hand/kein Dart, '+na+' px)');return}
  let[bx,by]=hp(cam.Hm,tip[0],tip[1]);const[qx,qy]=hp(cam.Hm,tip[0]+tip[2]*3,tip[1]+tip[3]*3),ql=Math.hypot(qx-bx,qy-by)||1;
  bx+=(qx-bx)/ql*4;by+=(qy-by)/ql*4;
- if(Math.hypot(bx,by)>290){camS('Änderung weit neben der Scheibe ignoriert');return}
+ cam.ref=f;if(Math.hypot(bx,by)>290){camS('Änderung weit neben der Scheibe ignoriert');return}
  const s=scoreAt(bx,by);cam.lastHit=Date.now();
  cam.onBoard++;cam.hits.push(tip);drawOv();camS('Erkannt: '+lab(s)+' – falls falsch: Zurück und von Hand eingeben');
  if(link.role==='cam'){if(link.conn&&link.conn.open){link.conn.send({t:'dart',n:s.n,m:s.m});toast(lab(s))}else camS('Erkannt: '+lab(s)+' – aber nicht mit dem Mac verbunden!')}else throwDart(s,true)}
