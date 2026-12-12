@@ -416,7 +416,7 @@ function tick(){if(!cam.stream||!cam.Hm||cam.paused||cam.calib||!vid.videoWidth)
  if(dE.c<MINPIX*2){if(cam.darts.length){cam.darts=[];cam.hits=[];camS('Darts gezogen – bereit');drawOv()}cam.known=new Uint8Array(W*H);cam.empty=f;return}
  if(cam.darts.length){const keep=cam.darts.filter(d=>{let p=0;for(const j of d.px)if(dE.bits[j])p++;return p>d.px.length*.3});
   if(keep.length!==cam.darts.length){cam.darts=keep;cam.known=new Uint8Array(W*H);for(const d of keep)for(const j of d.kp)cam.known[j]=1;cam.hits=keep.map(d=>d.tip);drawOv();camS(keep.length?'Dart entfernt':'Darts gezogen – bereit')}}
- if(dE.c>maskN*.12){camS('Große Bewegung – warte …');return}
+ if(dE.c>maskN*.12){if(++cam.big>=12){cam.big=0;camS('Kamerabild verschoben – suche Scheibe neu …');cam.Hm=null;autoCal()}else camS('Große Bewegung – warte …');return}cam.big=0;
  const nb=new Uint8Array(W*H);let nn=0;for(let i=0;i<nb.length;i++)if(dE.bits[i]&&!cam.known[i]){nb[i]=1;nn++}
  if(nn<MINPIX*2)return;
  const tip=findTip(nb);if(!tip){camS('Warte … (Hand im Bild?)');return}
