@@ -383,7 +383,7 @@ ov.addEventListener('pointermove',e=>{if(drag<0)return;const[x,y]=evp(e);cam.tap
 ov.addEventListener('pointerup',()=>{if(drag<0)return;drag=-1;store.set('dz-cal',cam.taps);applyCal();camS('Raster angepasst – wirf!')});
 
 function applyCal(){const img=cam.taps.map(p=>[p[0]*W,p[1]*H]);cam.Hm=homog(img,BP);cam.Hinv=homog(BP,img);
- mask=new Uint8Array(W*H);maskN=0;for(let y=0;y<H;y++)for(let x=0;x<W;x++){const[bx,by]=hp(cam.Hm,x,y);if(bx*bx+by*by<300*300){mask[y*W+x]=1;maskN++}}
+ mask=new Uint8Array(W*H);maskN=0;for(let y=0;y<H;y++)for(let x=0;x<W;x++){const[bx,by]=hp(cam.Hm,x,y);if(bx*bx+by*by<235*235){mask[y*W+x]=1;maskN++}}
  maskN=Math.max(maskN,1);cam.ref=null;cam.empty=null;cam.onBoard=0;cam.hits=[];cam.awaitPull=false;camS('Kalibriert. Passt das Raster? Dann Scheibe leer lassen und werfen.');drawOv()}
 
 function grab(){const z=cam.dz||1,sw=vid.videoWidth/z,sh=vid.videoHeight/z;px.drawImage(vid,(vid.videoWidth-sw)/2,(vid.videoHeight-sh)/2,sw,sh,0,0,W,H);const d=px.getImageData(0,0,W,H).data,g=new Float32Array(W*H);
@@ -391,12 +391,13 @@ function grab(){const z=cam.dz||1,sw=vid.videoWidth/z,sh=vid.videoHeight/z;px.dr
  const o=new Float32Array(W*H);for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;o[i]=(g[i-W-1]+g[i-W]+g[i-W+1]+g[i-1]+g[i]+g[i+1]+g[i+W-1]+g[i+W]+g[i+W+1])/9}return o}
 function diff(a,b,keep){let s=0,k=0;for(let i=0;i<a.length;i++)if(mask[i]){s+=a[i]-b[i];k++}const off=k?s/k:0;let c=0;const bits=keep?new Uint8Array(a.length):null;
  for(let i=0;i<a.length;i++)if(mask[i]&&Math.abs(a[i]-b[i]-off)>THR){c++;if(bits)bits[i]=1}return{c,bits}}
-function findTip(bits){const seen=new Uint8Array(W*H);let best=[];const st=[];
+function findTip(bits){const seen=new Uint8Array(W*H),comps=[],st=[];
  for(let i=0;i<bits.length;i++){if(!bits[i]||seen[i])continue;const comp=[];st.push(i);seen[i]=1;
   while(st.length){const j=st.pop();comp.push(j);const x=j%W,y=(j-x)/W;
-   for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H)continue;const q=yy*W+xx;if(bits[q]&&!seen[q]){seen[q]=1;st.push(q)}}}
-  if(comp.length>best.length)best=comp}
- if(best.length<MINPIX*2||best.length>maskN*.03)return null;const N=best.length;
+   for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H)continue;const q=yy*W+xx;if(bits[q]&&!seen[q]){seen[q]=1;st.push(q)}}}
+  if(comp.length>=MINPIX*2)comps.push(comp)}
+ comps.sort((p,q)=>q.length-p.length);for(const c of comps){if(c.length>maskN*.03)continue;const r=tipOf(c);if(r)return r}return null}
+function tipOf(best){const N=best.length;
  let mx=0,my=0;for(const j of best){mx+=j%W;my+=(j/W|0)}mx/=N;my/=N;
  let a=0,b=0,c=0;for(const j of best){const dx=j%W-mx,dy=(j/W|0)-my;a+=dx*dx;b+=dx*dy;c+=dy*dy}
  const th=.5*Math.atan2(2*b,a-c),ux=Math.cos(th),uy=Math.sin(th);let t0=1e9,t1=-1e9;
