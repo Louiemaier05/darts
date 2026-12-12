@@ -441,7 +441,7 @@ function tick(){if(link.role==='cam'||!cam.stream||!cam.Hm||cam.paused||cam.cali
  const[b0x,b0y]=hp(cam.Hm,tip[0],tip[1]),[qx,qy]=hp(cam.Hm,tip[0]+tip[2]*3,tip[1]+tip[3]*3),ql=Math.hypot(qx-b0x,qy-b0y)||1,ux=(qx-b0x)/ql,uy=(qy-b0y)/ql;
  const[bx,by]=adj(b0x,b0y,ux,uy,P),rr=Math.hypot(bx,by);
  if(rr>215){mark();cam.hits.pop;camS('Änderung neben der Scheibe ignoriert (Schatten/Wand)');return}
- if(rr>170){if(!cam.pend||Math.hypot(cam.pend.x-bx,cam.pend.y-by)>12){cam.pend={x:bx,y:by,t:Date.now()};camS('Möglicher Fehlwurf – prüfe …');return}if(Date.now()-cam.pend.t<1500)return}
+ if(!cam.pend||Math.hypot(cam.pend.x-bx,cam.pend.y-by)>12){cam.pend={x:bx,y:by,t:Date.now()};camS(rr>170?'Möglicher Fehlwurf – prüfe …':'Dart? – prüfe …');return}if(Date.now()-cam.pend.t<(rr>170?1500:1000))return;
  cam.pend=null;mark();
  const s=scoreAt(bx,by);cam.lastHit=Date.now();cam.last={b0x,b0y,ux,uy,n:s.n,m:s.m};
  cam.hits.push([tip[0],tip[1]]);drawOv();camS('Erkannt: '+lab(s)+' – falls falsch: Zurück und von Hand eingeben');
