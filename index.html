@@ -405,7 +405,11 @@ function findTip(bits,ok){const seen=new Uint8Array(W*H),comps=[],st=[];
   while(st.length){const j=st.pop();comp.push(j);const x=j%W,y=(j-x)/W;
    for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H)continue;const q=yy*W+xx;if(bits[q]&&!seen[q]){seen[q]=1;st.push(q)}}}
   if(comp.length>=MINPIX*2)comps.push(comp)}
- comps.sort((p,q)=>q.length-p.length);for(const c of comps){if(c.length>maskN*.03)continue;const r=tipOf(c);if(r&&(!ok||ok(r)))return r}return null}
+ comps.sort((p,q)=>q.length-p.length);for(const c of comps){if(c.length>maskN*.03)continue;const r=cam.C?tipC(c):tipOf(c);if(r&&(!ok||ok(r)))return r}return null}
+function tipC(best){const N=best.length;let mx=0,my=0;const B=best.map(j=>{const x=j%W,y=j/W|0,p=hp(cam.Hm,x,y);mx+=p[0];my+=p[1];return[x,y,p[0],p[1],0]});mx/=N;my/=N;
+ let dx=cam.C[0]-mx,dy=cam.C[1]-my;const dl=Math.hypot(dx,dy)||1;dx/=dl;dy/=dl;let tmax=-1e9,tmin=1e9;
+ for(const b of B){b[4]=(b[2]-mx)*dx+(b[3]-my)*dy;if(b[4]>tmax)tmax=b[4];if(b[4]<tmin)tmin=b[4]}if(tmax-tmin<6)return null;
+ let sx=0,sy=0,k=0,ox=0,oy=0,k2=0;for(const b of B){if(b[4]>tmax-1.5){sx+=b[0];sy+=b[1];k++}if(b[4]<tmin+3){ox+=b[0];oy+=b[1];k2++}}return[sx/k,sy/k,0,0,best,ox/k2,oy/k2]}
 function tipOf(best){const N=best.length;
  let mx=0,my=0;for(const j of best){mx+=j%W;my+=(j/W|0)}mx/=N;my/=N;
  let a=0,b=0,c=0;for(const j of best){const dx=j%W-mx,dy=(j/W|0)-my;a+=dx*dx;b+=dx*dy;c+=dy*dy}
