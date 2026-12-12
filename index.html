@@ -389,14 +389,19 @@ function applyCal(){const img=cam.taps.map(p=>[p[0]*W,p[1]*H]);cam.Hm=homog(img,
 function grab(){const z=cam.dz||1,sw=vid.videoWidth/z,sh=vid.videoHeight/z;px.drawImage(vid,(vid.videoWidth-sw)/2,(vid.videoHeight-sh)/2,sw,sh,0,0,W,H);const d=px.getImageData(0,0,W,H).data,g=new Float32Array(W*H);
  for(let i=0;i<W*H;i++)g[i]=d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11;cam.raw=g;
  const o=new Float32Array(W*H);for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;o[i]=(g[i-W-1]+g[i-W]+g[i-W+1]+g[i-1]+g[i]+g[i+1]+g[i+W-1]+g[i+W]+g[i+W+1])/9}return o}
+function sh2(a,x,y){const x0=x|0,y0=y|0,fx=x-x0,fy=y-y0,i=y0*W+x0;return a[i]*(1-fx)*(1-fy)+a[i+1]*fx*(1-fy)+a[i+W]*(1-fx)*fy+a[i+W+1]*fx*fy}
+function align(a,b){let best=[0,0],bs=1e18;const sc=(dx,dy)=>{let s=0;for(let y=5;y<H-5;y+=3)for(let x=5;x<W-5;x+=3){const i=y*W+x;if(mask[i])s+=Math.abs(sh2(a,x+dx,y+dy)-b[i])}return s};
+ for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){const s=sc(dx,dy);if(s<bs){bs=s;best=[dx,dy]}}
+ const[cx,cy]=best;for(let dy=-.75;dy<=.75;dy+=.25)for(let dx=-.75;dx<=.75;dx+=.25){if(!dx&&!dy)continue;const s=sc(cx+dx,cy+dy);if(s<bs){bs=s;best=[cx+dx,cy+dy]}}return best}
+function warp(a,s){const[dx,dy]=s;if(!dx&&!dy)return a;const o=new Float32Array(W*H);for(let y=5;y<H-5;y++)for(let x=5;x<W-5;x++)o[y*W+x]=sh2(a,x+dx,y+dy);return o}
 function diff(a,b,keep){let s=0,k=0;for(let i=0;i<a.length;i++)if(mask[i]){s+=a[i]-b[i];k++}const off=k?s/k:0;let c=0;const bits=keep?new Uint8Array(a.length):null;
  for(let i=0;i<a.length;i++)if(mask[i]&&Math.abs(a[i]-b[i]-off)>THR){c++;if(bits)bits[i]=1}return{c,bits}}
-function findTip(bits){const seen=new Uint8Array(W*H),comps=[],st=[];
+function findTip(bits,ok){const seen=new Uint8Array(W*H),comps=[],st=[];
  for(let i=0;i<bits.length;i++){if(!bits[i]||seen[i])continue;const comp=[];st.push(i);seen[i]=1;
   while(st.length){const j=st.pop();comp.push(j);const x=j%W,y=(j-x)/W;
    for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H)continue;const q=yy*W+xx;if(bits[q]&&!seen[q]){seen[q]=1;st.push(q)}}}
   if(comp.length>=MINPIX*2)comps.push(comp)}
- comps.sort((p,q)=>q.length-p.length);for(const c of comps){if(c.length>maskN*.03)continue;const r=tipOf(c);if(r)return r}return null}
+ comps.sort((p,q)=>q.length-p.length);for(const c of comps){if(c.length>maskN*.03)continue;const r=tipOf(c);if(r&&(!ok||ok(r)))return r}return null}
 function tipOf(best){const N=best.length;
  let mx=0,my=0;for(const j of best){mx+=j%W;my+=(j/W|0)}mx/=N;my/=N;
  let a=0,b=0,c=0;for(const j of best){const dx=j%W-mx,dy=(j/W|0)-my;a+=dx*dx;b+=dx*dy;c+=dy*dy}
@@ -427,15 +432,15 @@ function tick(){if(link.role==='cam'||!cam.stream||!cam.Hm||cam.paused||cam.cali
  const motion=diff(f,cam.prev,false).c;cam.prev=f;
  if(motion>maskN*.004){cam.stable=0;return}
  if(++cam.stable<5||Date.now()-(cam.lastHit||0)<700)return;
- const dE=diff(f,cam.empty,true);
+ const shv=align(f,cam.empty),fa=warp(f,shv);cam.shift=shv;const dE=diff(fa,cam.empty,true);
  if(dE.c<MINPIX*2){if(cam.darts.length){cam.darts=[];cam.hits=[];camS('Darts gezogen – bereit');drawOv()}cam.known=new Uint8Array(W*H);cam.empty=f;cam.emptyR=cam.raw;return}
  if(cam.darts.length){const keep=cam.darts.filter(d=>{let p=0;for(const j of d.px)if(dE.bits[j])p++;return p>d.px.length*.3});
   if(keep.length!==cam.darts.length){cam.darts=keep;cam.known=new Uint8Array(W*H);for(const d of keep)for(const j of d.kp)cam.known[j]=1;cam.hits=keep.map(d=>d.tip);drawOv();camS(keep.length?'Dart entfernt':'Darts gezogen – bereit')}}
  if(dE.c>maskN*.12){if(++cam.big>=12){cam.big=0;camS('Kamerabild verschoben – suche Scheibe neu …');cam.Hm=null;autoCal()}else camS('Große Bewegung – warte …');return}cam.big=0;
  const nb=new Uint8Array(W*H);let nn=0;for(let i=0;i<nb.length;i++)if(dE.bits[i]&&!cam.known[i]){nb[i]=1;nn++}
  if(nn<MINPIX*2)return;
- let tip=null;if(cam.emptyR){const rd=diff(cam.raw,cam.emptyR,true).bits,nr=new Uint8Array(W*H);for(let i=0;i<nb.length;i++)if(nb[i])for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const q=i+dy*W+dx;if(q>=0&&q<nr.length&&rd[q]&&!cam.known[q])nr[q]=1}tip=findTip(nr)}
- if(!tip)tip=findTip(nb);if(!tip){camS('Warte … (Hand im Bild?)');return}
+ const okR=t=>{const[x,y]=hp(cam.Hm,t[0],t[1]);return Math.hypot(x,y)<=215};let tip=null;if(cam.emptyR){const rd=diff(warp(cam.raw,shv),cam.emptyR,true).bits,nr=new Uint8Array(W*H);for(let i=0;i<nb.length;i++)if(nb[i])for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const q=i+dy*W+dx;if(q>=0&&q<nr.length&&rd[q]&&!cam.known[q])nr[q]=1}tip=findTip(nr,okR)}
+ if(!tip)tip=findTip(nb,okR);if(!tip){if(!cam.darts.length&&dE.c<maskN*.03){cam.empty=fa;cam.emptyR=warp(cam.raw,shv);cam.known=new Uint8Array(W*H);camS('Bereit – wirf!');return}camS('Warte … (Hand im Bild?)');return}
  const mark=()=>{const kp=[],nbl=[];for(let i=0;i<nb.length;i++)if(nb[i])nbl.push(i);for(const j of tip[4].concat(nbl)){const x0=j%W,y0=(j-x0)/W;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const x=x0+dx,y=y0+dy;if(x>=0&&y>=0&&x<W&&y<H){const q=y*W+x;if(!cam.known[q]){cam.known[q]=1;kp.push(q)}}}}
   cam.darts.push({px:tip[4],kp,tip:[tip[0],tip[1]]})};
  const[b0x,b0y]=hp(cam.Hm,tip[0],tip[1]),[qx,qy]=hp(cam.Hm,tip[0]+tip[2]*3,tip[1]+tip[3]*3),ql=Math.hypot(qx-b0x,qy-b0y)||1,ux=(qx-b0x)/ql,uy=(qy-b0y)/ql;
